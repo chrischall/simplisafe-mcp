@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import { registerLockTools } from '../../src/tools/locks.js';
 import { client } from '../../src/client.js';
-import { createTestHarness, subscriptionFixture, lockSensorFixture, confirmTokenOf } from '../helpers.js';
-import { parseToolResult } from '@chrischall/mcp-utils/test';
+import { createTestHarness, subscriptionFixture, lockSensorFixture } from '../helpers.js';
+import { parseToolResult, confirmPreview } from '@chrischall/mcp-utils/test';
 
 const resolveSpy = vi.spyOn(client, 'resolveSystem');
 const requestSpy = vi.spyOn(client, 'request');
@@ -41,9 +41,9 @@ async function callWithTimers(args: Record<string, unknown>) {
  * verification polls.
  */
 async function confirmedCall(args: Record<string, unknown>) {
-  const phase1 = await harness.callTool('simplisafe_set_lock_state', args);
+  const { confirmToken } = await confirmPreview(harness, 'simplisafe_set_lock_state', args);
   expect(writeSpy).not.toHaveBeenCalled();
-  return callWithTimers({ ...args, confirmToken: confirmTokenOf(phase1) });
+  return callWithTimers({ ...args, confirmToken });
 }
 
 describe('simplisafe_set_lock_state', () => {

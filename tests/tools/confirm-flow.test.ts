@@ -9,8 +9,8 @@ import { registerAlarmTools } from '../../src/tools/alarm.js';
 import { registerLockTools } from '../../src/tools/locks.js';
 import { registerSystemTools } from '../../src/tools/systems.js';
 import { client } from '../../src/client.js';
-import { createTestHarness, subscriptionFixture, lockSensorFixture, confirmTokenOf } from '../helpers.js';
-import { parseToolResult } from '@chrischall/mcp-utils/test';
+import { createTestHarness, subscriptionFixture, lockSensorFixture } from '../helpers.js';
+import { parseToolResult, confirmPreview } from '@chrischall/mcp-utils/test';
 
 const resolveSpy = vi.spyOn(client, 'resolveSystem');
 const requestSpy = vi.spyOn(client, 'request');
@@ -70,7 +70,7 @@ async function callWithTimers(
 describe('confirm-token flow', () => {
   it('refuses a replayed token with TOKEN_REUSED and does not act again', async () => {
     const harness = await harnessWith();
-    const confirmToken = confirmTokenOf(await harness.callTool('simplisafe_get_pins'));
+    const { confirmToken } = await confirmPreview(harness, 'simplisafe_get_pins');
 
     const first = await harness.callTool('simplisafe_get_pins', { confirmToken });
     expect(first.isError).toBeFalsy();
@@ -87,9 +87,7 @@ describe('confirm-token flow', () => {
   it('refuses a token whose arguments changed with DRAFT_CHANGED and sends nothing', async () => {
     const harness = await harnessWith();
     // Approved: arm HOME. Presented: arm AWAY with the HOME approval.
-    const confirmToken = confirmTokenOf(
-      await harness.callTool('simplisafe_set_alarm_state', { state: 'home' }),
-    );
+    const { confirmToken } = await confirmPreview(harness, 'simplisafe_set_alarm_state', { state: 'home' });
 
     const result = await harness.callTool('simplisafe_set_alarm_state', { state: 'away', confirmToken });
     const parsed = parseToolResult(result) as Record<string, unknown>;
@@ -103,9 +101,10 @@ describe('confirm-token flow', () => {
 
   it('refuses with DRAFT_CHANGED when the lock state moved between the phases', async () => {
     const harness = await harnessWith();
-    const confirmToken = confirmTokenOf(
-      await harness.callTool('simplisafe_set_lock_state', { serial: 'L1', state: 'unlock' }),
-    );
+    const { confirmToken } = await confirmPreview(harness, 'simplisafe_set_lock_state', {
+      serial: 'L1',
+      state: 'unlock',
+    });
 
     // Someone unlocked the door by hand after the user approved "unlock (currently locked)".
     requestSpy.mockResolvedValue({ sensors: [lockSensorFixture({ serial: 'L1', lockState: 2 })] } as never);

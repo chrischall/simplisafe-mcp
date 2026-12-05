@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createTestHarness } from './helpers.js';
+import { annotationProblems, listRegisteredTools, type ListedTool } from '@chrischall/mcp-utils/test';
 import { client } from '../src/client.js';
 import { registerSystemTools } from '../src/tools/systems.js';
 import { registerDeviceTools } from '../src/tools/devices.js';
@@ -9,69 +9,35 @@ import { registerLockTools } from '../src/tools/locks.js';
 import { registerUtilityTools } from '../src/tools/utilities.js';
 
 /**
- * Fleet annotation meta-test, read off the SERVED tools/list rather than a
- * hand-kept list. `destructiveHint` defaults to TRUE whenever readOnlyHint is
+ * Fleet annotation rules, read off the SERVED tools/list rather than a
+ * hand-kept list: `destructiveHint` defaults to TRUE whenever readOnlyHint is
  * false, and `openWorldHint` defaults to true, so a forgotten hint and a
- * considered one are indistinguishable on the wire — these checks make every
- * tool choose.
+ * considered one are indistinguishable on the wire — the shared rules make
+ * every tool choose.
  */
-async function servedAnnotations(): Promise<Record<string, Ann | undefined>> {
-  const harness = await createTestHarness((server) => {
-    for (const register of [
+const served = (): Promise<ListedTool[]> =>
+  listRegisteredTools(
+    [
       registerSystemTools,
       registerDeviceTools,
       registerEventTools,
       registerAlarmTools,
       registerLockTools,
       registerUtilityTools,
-    ]) {
-      register(server, client);
-    }
-  });
-  try {
-    const { tools } = await harness.client.listTools();
-    return Object.fromEntries(tools.map((t) => [t.name, t.annotations as Ann | undefined]));
-  } finally {
-    await harness.close();
-  }
-}
-
-interface Ann {
-  readOnlyHint?: unknown;
-  destructiveHint?: unknown;
-  openWorldHint?: unknown;
-}
+    ].map((register) => (server: Parameters<typeof register>[0]) => register(server, client)),
+  );
 
 describe('tool annotations', () => {
   it('covers the full surface (guards against a registrar being dropped here)', async () => {
-    expect(Object.keys(await servedAnnotations())).toHaveLength(10);
+    expect(await served()).toHaveLength(10);
   });
 
-  it('sets an explicit boolean readOnlyHint on every tool', async () => {
-    const missing = Object.entries(await servedAnnotations())
-      .filter(([, a]) => typeof a?.readOnlyHint !== 'boolean')
-      .map(([name]) => name);
-    expect(missing).toEqual([]);
-  });
-
-  it('sets an explicit boolean destructiveHint on every write', async () => {
-    const undeclared = Object.entries(await servedAnnotations())
-      .filter(([, a]) => a?.readOnlyHint === false && typeof a?.destructiveHint !== 'boolean')
-      .map(([name]) => name);
-    expect(undeclared).toEqual([]);
-  });
-
-  it('never lets a read claim to be destructive', async () => {
-    const contradictory = Object.entries(await servedAnnotations())
-      .filter(([, a]) => a?.readOnlyHint === true && a?.destructiveHint === true)
-      .map(([name]) => name);
-    expect(contradictory).toEqual([]);
+  it('follows the fleet annotation rules', async () => {
+    expect(annotationProblems(await served())).toEqual([]);
   });
 
   it('marks every tool open-world (each one calls the SimpliSafe API)', async () => {
-    const notOpen = Object.entries(await servedAnnotations())
-      .filter(([, a]) => a?.openWorldHint !== true)
-      .map(([name]) => name);
+    const notOpen = (await served()).filter((t) => t.annotations?.openWorldHint !== true).map((t) => t.name);
     expect(notOpen).toEqual([]);
   });
 
@@ -79,9 +45,9 @@ describe('tool annotations', () => {
     // set_alarm_state can disarm and set_lock_state can unlock — both reduce
     // security. get_pins spills live alarm codes into the conversation, which
     // no tool here can take back.
-    const destructive = Object.entries(await servedAnnotations())
-      .filter(([, a]) => a?.readOnlyHint === false && a?.destructiveHint === true)
-      .map(([name]) => name)
+    const destructive = (await served())
+      .filter((t) => t.annotations?.readOnlyHint === false && t.annotations?.destructiveHint === true)
+      .map((t) => t.name)
       .sort();
     expect(destructive).toEqual([
       'simplisafe_get_pins',

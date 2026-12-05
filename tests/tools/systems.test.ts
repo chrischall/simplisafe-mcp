@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import { registerSystemTools } from '../../src/tools/systems.js';
 import { client } from '../../src/client.js';
-import { createTestHarness, subscriptionFixture, confirmTokenOf } from '../helpers.js';
-import { parseToolResult } from '@chrischall/mcp-utils/test';
+import { createTestHarness, subscriptionFixture } from '../helpers.js';
+import { parseToolResult, confirmPreview } from '@chrischall/mcp-utils/test';
 
 const listSpy = vi.spyOn(client, 'listSubscriptions');
 const resolveSpy = vi.spyOn(client, 'resolveSystem');
@@ -121,7 +121,7 @@ describe('simplisafe_get_pins', () => {
       settings: { pins: { master: { pin: '1234' }, users: [{ name: 'Kid', pin: '5678' }] } },
     } as never);
 
-    const confirmToken = confirmTokenOf(await harness.callTool('simplisafe_get_pins'));
+    const { confirmToken } = await confirmPreview(harness, 'simplisafe_get_pins');
     expect(requestSpy).not.toHaveBeenCalled();
     const parsed = parseToolResult(
       await harness.callTool('simplisafe_get_pins', { confirmToken }),
