@@ -1,9 +1,16 @@
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/server';
-import { PositiveInt, confirmTokenParam, minifiedResult, toolAnnotations, verifyAfterWrite } from '@chrischall/mcp-utils';
+import {
+  PositiveInt,
+  confirmTokenParam,
+  confirmWrite,
+  minifiedResult,
+  toolAnnotations,
+  verifyAfterWrite,
+} from '@chrischall/mcp-utils';
 import type { SimpliSafeClient } from '../client.js';
 import { normalizeSystem } from '../normalize.js';
-import { confirmGate, noAnswerDetail, readUnder, unverifiedDetail } from './_confirm.js';
+import { noAnswerDetail, readUnder, unverifiedDetail } from './_confirm.js';
 import { ALARM_META } from './hints.js';
 
 /** The three states the SS3 API accepts as a path segment. */
@@ -111,21 +118,25 @@ export function registerAlarmTools(server: McpServer, client: SimpliSafeClient):
       const before = normalizeSystem(system.raw);
       const path = `/ss3/subscriptions/${system.sid}/state/${state}`;
 
-      const gate = await confirmGate(ctx, {
+      const gate = await confirmWrite(ctx, {
         tool: 'simplisafe_set_alarm_state',
         action: 'alarm.set_state',
         message: 'Review and confirm this alarm state change:',
         summary: `set alarm state to ${state}`,
-        method: 'POST',
-        path,
-        target: String(system.sid),
-        context: {
+        // Single-account server: one set of SimpliSafe credentials per process.
+        account: undefined,
+        target: system.sid,
+        request: { method: 'POST', path },
+        // The state the preview reports is bound into the token with the
+        // request, so a change between the two phases is refused as
+        // DRAFT_CHANGED rather than acting on something the user did not see.
+        preview: {
           sid: system.sid,
           locationName: before.locationName,
           currentState: before.alarmState,
           requestedState: state.toUpperCase(),
+          warning: STATE_EFFECT[state],
         },
-        warning: STATE_EFFECT[state],
         args: { state, sid },
         confirmToken,
       });

@@ -6,7 +6,7 @@ import {
   createApiClient,
   McpToolError,
   truncateErrorMessage,
-  withAmbientCancellation,
+  fetchBounded,
   type ApiClient,
 } from '@chrischall/mcp-utils';
 import { TokenManager } from '@chrischall/mcp-utils/session';
@@ -162,23 +162,27 @@ export class SimpliSafeClient {
 
   /** Exchange the refresh token for a fresh access token. */
   private async exchangeRefreshToken(refreshToken: string) {
-    // Outside createApiClient, so its 30s budget does not apply: bound it here,
-    // and honour the caller's cancellation (fleet-audit#1117).
-    const res = await fetch(AUTH_TOKEN_URL, {
-      signal: withAmbientCancellation(AbortSignal.timeout(TOKEN_EXCHANGE_TIMEOUT_MS)),
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        grant_type: 'refresh_token',
-        client_id: CLIENT_ID,
-        refresh_token: refreshToken,
-      }),
-    });
+    // Outside createApiClient, so its 30s budget does not apply: bound it here
+    // — through the body read, not just the headers — and honour the caller's
+    // cancellation (fleet-audit#1117).
+    const res = await fetchBounded(
+      AUTH_TOKEN_URL,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          grant_type: 'refresh_token',
+          client_id: CLIENT_ID,
+          refresh_token: refreshToken,
+        }),
+      },
+      { timeoutMs: TOKEN_EXCHANGE_TIMEOUT_MS, service: SERVICE_NAME },
+    );
 
     if (!res.ok) {
       // The body echoes no secret, but route it through the truncator anyway so
       // an unexpected upstream payload can't dump a token into a tool result.
-      const detail = truncateErrorMessage(await res.text().catch(() => ''));
+      const detail = truncateErrorMessage(res.body);
       throw new McpToolError(
         `SimpliSafe token refresh failed (HTTP ${res.status}): ${detail}`,
         {
@@ -189,7 +193,7 @@ export class SimpliSafeClient {
       );
     }
 
-    const data = (await res.json()) as TokenResponse;
+    const data = JSON.parse(res.body) as TokenResponse;
     return {
       accessToken: data.access_token,
       // Omitted when SimpliSafe returns no new token, which keeps the current one.

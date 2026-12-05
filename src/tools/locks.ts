@@ -4,13 +4,14 @@ import {
   McpToolError,
   PositiveInt,
   confirmTokenParam,
+  confirmWrite,
   minifiedResult,
   toolAnnotations,
   verifyAfterWrite,
 } from '@chrischall/mcp-utils';
 import type { SimpliSafeClient } from '../client.js';
 import { lockStateName } from '../normalize.js';
-import { confirmGate, noAnswerDetail, readUnder, unverifiedDetail } from './_confirm.js';
+import { noAnswerDetail, readUnder, unverifiedDetail } from './_confirm.js';
 import { LOCK_META } from './hints.js';
 
 const LOCK_STATES = ['lock', 'unlock'] as const;
@@ -105,20 +106,24 @@ export function registerLockTools(server: McpServer, client: SimpliSafeClient): 
       const path = `/doorlock/${system.sid}/${serial}/state`;
       const body = { state };
 
-      const gate = await confirmGate(ctx, {
+      const gate = await confirmWrite(ctx, {
         tool: 'simplisafe_set_lock_state',
         action: 'lock.set_state',
         message: `Review and confirm: ${state} the "${name}" door.`,
         summary: `${state} the "${name}" lock`,
-        method: 'POST',
-        path,
-        body,
+        // Single-account server: one set of SimpliSafe credentials per process.
+        account: undefined,
         target: serial,
-        context: { sid: system.sid, lockName: name, currentState: before },
-        warning:
-          state === 'unlock'
-            ? `This physically UNLOCKS the "${name}" door, allowing entry.`
-            : `This physically LOCKS the "${name}" door.`,
+        request: { method: 'POST', path, body },
+        preview: {
+          sid: system.sid,
+          lockName: name,
+          currentState: before,
+          warning:
+            state === 'unlock'
+              ? `This physically UNLOCKS the "${name}" door, allowing entry.`
+              : `This physically LOCKS the "${name}" door.`,
+        },
         args: { serial, state, sid },
         confirmToken,
       });
