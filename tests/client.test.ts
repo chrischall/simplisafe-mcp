@@ -174,6 +174,32 @@ describe('token refresh', () => {
     expect(signal!.aborted).toBe(false);
   });
 
+  it('bounds the token exchange through the body read, not just the headers', async () => {
+    // A token endpoint that sends its headers and then stalls the body must not
+    // hold the tool call open: the 30 s budget covers reading the response too.
+    vi.useFakeTimers();
+    try {
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (input: unknown) => {
+        if (String(input).includes('/oauth/token')) {
+          return new Response(new ReadableStream({ start() {} }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ userId: 7 }), { status: 200 });
+      });
+
+      const pending = new SimpliSafeClient({ refreshToken: 'rt-abc' }).getUserId();
+      const settled = pending.then(
+        () => 'resolved',
+        (err: unknown) => err,
+      );
+      await vi.advanceTimersByTimeAsync(31_000);
+      const outcome = await settled;
+      expect(outcome).toBeInstanceOf(Error);
+      expect(String((outcome as Error).message)).toMatch(/timed out|timeout/i);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('surfaces an actionable error when the refresh token has been revoked', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(

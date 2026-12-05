@@ -17,31 +17,26 @@
  * No `when`: the log takes a start (`from_timestamp`, Unix seconds), never a
  * range.
  */
-const DOMAIN = 'home';
+import { mintMeta } from '@chrischall/mcp-utils/mint';
+
+/** The `_meta` builder for this server's one group. */
+export const homeMeta = mintMeta('home');
 
 /** A read: state, settings, devices. */
-export const LOOKUP_META = { mint: { domain: DOMAIN, intent: 'lookup' } };
+export const LOOKUP_META = homeMeta('lookup');
 
 /** The canonical "anything new at home?" read. */
-export const EVENTS_META = {
-  mint: {
-    domain: DOMAIN,
-    intent: 'whats-new',
-    canonical: true,
-    aliases: ['alarm', 'security', 'security system', 'activity', 'doors', 'sensors', 'simplisafe'],
-  },
-};
+export const EVENTS_META = homeMeta('whats-new', {
+  canonical: true,
+  aliases: ['alarm', 'security', 'security system', 'activity', 'doors', 'sensors', 'simplisafe'],
+});
 
 /** Arm / disarm. */
-export const ALARM_META = {
-  mint: {
-    domain: DOMAIN,
-    intent: 'turn-on-off',
-    aliases: ['alarm', 'arm', 'disarm', 'security system', 'away mode', 'home mode'],
-  },
-};
+export const ALARM_META = homeMeta('turn-on-off', {
+  aliases: ['alarm', 'arm', 'disarm', 'security system', 'away mode', 'home mode'],
+});
 
 /** Lock / unlock. */
-export const LOCK_META = {
-  mint: { domain: DOMAIN, intent: 'turn-on-off', aliases: ['lock', 'unlock', 'door lock', 'deadbolt', 'smart lock'] },
-};
+export const LOCK_META = homeMeta('turn-on-off', {
+  aliases: ['lock', 'unlock', 'door lock', 'deadbolt', 'smart lock'],
+});

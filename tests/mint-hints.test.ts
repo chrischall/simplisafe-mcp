@@ -1,4 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import {
+  expectMintHintContract,
+  listRegisteredTools,
+  mintHintReport,
+  type ListedTool,
+} from '@chrischall/mcp-utils/test';
 import { createTestHarness, subscriptionFixture } from './helpers.js';
 import { client } from '../src/client.js';
 import { registerSystemTools } from '../src/tools/systems.js';
@@ -11,111 +17,57 @@ import { registerUtilityTools } from '../src/tools/utilities.js';
 /**
  * Context-group hints (`_meta.mint`, the mcp-host context-groups contract),
  * read off the SERVED tools/list — what a host sees — so a new tool cannot
- * skip the decision.
+ * skip the decision. The contract rules are the fleet kit's; the intent table
+ * below is this server's decision.
  */
-const REGISTRARS = [
-  registerSystemTools,
-  registerDeviceTools,
-  registerEventTools,
-  registerAlarmTools,
-  registerLockTools,
-  registerUtilityTools,
-];
+const served = (): Promise<ListedTool[]> =>
+  listRegisteredTools(
+    [
+      registerSystemTools,
+      registerDeviceTools,
+      registerEventTools,
+      registerAlarmTools,
+      registerLockTools,
+      registerUtilityTools,
+    ].map((register) => (server: Parameters<typeof register>[0]) => register(server, client)),
+  );
 
-type Listed = {
-  name: string;
-  annotations?: { readOnlyHint?: boolean };
-  inputSchema: { properties?: Record<string, Record<string, unknown>> };
-  _meta?: { mint?: Record<string, unknown> };
+/** The tools per declared intent — this table is the assertion. */
+const EXPECTED_BY_INTENT: Record<string, string[]> = {
+  lookup: [
+    'simplisafe_get_pins',
+    'simplisafe_get_settings',
+    'simplisafe_get_system',
+    'simplisafe_list_locks',
+    'simplisafe_list_sensors',
+    'simplisafe_list_systems',
+  ],
+  'whats-new': ['simplisafe_get_events'],
+  'turn-on-off': ['simplisafe_set_alarm_state', 'simplisafe_set_lock_state'],
 };
 
-async function served(): Promise<Listed[]> {
-  const h = await createTestHarness((server) => {
-    for (const register of REGISTRARS) register(server, client);
-  });
-  try {
-    const { tools } = await h.client.listTools();
-    return tools as Listed[];
-  } finally {
-    await h.close();
-  }
-}
-
-const DOMAINS = ['school', 'home', 'work', 'family', 'health', 'money', 'travel', 'food'];
-const INTENTS = ['whats-new', 'whats-due', 'whats-on', 'lookup', 'turn-on-off', 'send', 'change', 'other'];
-const KEYS = ['domain', 'intent', 'canonical', 'subject', 'when', 'aliases'];
-const CANONICAL_INTENTS = ['whats-new', 'whats-due', 'whats-on'];
-
-/** The intent every tool declares — this table is the assertion. */
-const EXPECTED_INTENT: Record<string, string> = {
-  simplisafe_list_systems: 'lookup',
-  simplisafe_get_system: 'lookup',
-  simplisafe_get_settings: 'lookup',
-  simplisafe_get_pins: 'lookup',
-  simplisafe_list_sensors: 'lookup',
-  simplisafe_list_locks: 'lookup',
-  simplisafe_get_events: 'whats-new',
-  simplisafe_set_alarm_state: 'turn-on-off',
-  simplisafe_set_lock_state: 'turn-on-off',
-};
+const sortedGroups = (byIntent: Record<string, string[]>) =>
+  Object.fromEntries(Object.entries(byIntent).map(([k, v]) => [k, [...v].sort()]));
 
 describe('_meta.mint on tools/list', () => {
-  it('names every served tool except the healthcheck', async () => {
-    const names = (await served()).map((t) => t.name).filter((n) => !n.endsWith('_healthcheck'));
-    expect(names.sort()).toEqual(Object.keys(EXPECTED_INTENT).sort());
+  it('every tool but the healthcheck carries a valid home hint', async () => {
+    expectMintHintContract(await served(), { prefix: 'simplisafe', domain: 'home' });
   });
 
-  it('every tool except the healthcheck carries domain home and its intent', async () => {
-    for (const t of await served()) {
-      if (t.name.endsWith('_healthcheck')) continue;
-      const m = t._meta?.mint;
-      expect(m, t.name).toBeDefined();
-      expect(m!.domain, t.name).toBe('home');
-      expect(m!.intent, t.name).toBe(EXPECTED_INTENT[t.name]);
-    }
-  });
-
-  it('every hint is shaped per the host contract', async () => {
-    for (const t of await served()) {
-      const m = t._meta?.mint;
-      if (!m) continue;
-      const props = t.inputSchema.properties ?? {};
-      expect(Object.keys(m).filter((k) => !KEYS.includes(k)), t.name).toEqual([]);
-      expect(DOMAINS, t.name).toContain(m.domain);
-      expect(INTENTS, t.name).toContain(m.intent);
-      if ('canonical' in m) {
-        expect(m.canonical, t.name).toBe(true);
-        expect(t.annotations?.readOnlyHint, t.name).toBe(true);
-        expect(CANONICAL_INTENTS, t.name).toContain(m.intent);
-      }
-      if ('subject' in m) expect(props, t.name).toHaveProperty(m.subject as string);
-      if ('when' in m) {
-        const when = m.when as Record<string, string>;
-        expect(Object.keys(when).sort(), t.name).toEqual(['end', 'start']);
-        expect(props, t.name).toHaveProperty(when.start);
-        expect(props, t.name).toHaveProperty(when.end);
-      }
-      if ('aliases' in m) {
-        const aliases = m.aliases as string[];
-        expect(aliases.length, t.name).toBeLessThanOrEqual(8);
-        for (const a of aliases) {
-          expect(a.length, t.name).toBeLessThanOrEqual(40);
-          expect(a, t.name).toBe(a.toLowerCase());
-        }
-      }
-    }
+  it('declares the expected intent for every tool', async () => {
+    expect(sortedGroups(mintHintReport(await served(), { prefix: 'simplisafe' }).byIntent)).toEqual(
+      EXPECTED_BY_INTENT,
+    );
   });
 
   it('marks at most one canonical read per intent: the event log answers whats-new', async () => {
-    const canonical = (await served())
-      .filter((t) => t._meta?.mint?.canonical === true)
-      .map((t) => [t.name, t._meta!.mint!.intent]);
-    expect(canonical).toEqual([['simplisafe_get_events', 'whats-new']]);
+    expect(mintHintReport(await served(), { prefix: 'simplisafe' }).canonical).toEqual(['simplisafe_get_events']);
   });
 
   it('the canonical read offers view: brief and names no subject or range it cannot honour', async () => {
     const events = (await served()).find((t) => t.name === 'simplisafe_get_events')!;
-    expect(events.inputSchema.properties?.view?.enum).toEqual(['full', 'brief']);
+    const props = events.inputSchema?.properties as Record<string, { enum?: string[] }> | undefined;
+    expect(props?.view?.enum).toEqual(['full', 'brief']);
     // No subject: see src/tools/hints.ts. No `when`: the log takes a start, never a range.
     expect(events._meta?.mint).toEqual({
       domain: 'home',
@@ -127,7 +79,8 @@ describe('_meta.mint on tools/list', () => {
 
   it('the arm/disarm and lock writes carry the words a person says', async () => {
     const tools = await served();
-    const aliasesOf = (n: string) => tools.find((t) => t.name === n)?._meta?.mint?.aliases;
+    const aliasesOf = (n: string) =>
+      (tools.find((t) => t.name === n)?._meta?.mint as { aliases?: string[] } | undefined)?.aliases;
     expect(aliasesOf('simplisafe_set_alarm_state')).toEqual(['alarm', 'arm', 'disarm', 'security system', 'away mode', 'home mode']);
     expect(aliasesOf('simplisafe_set_lock_state')).toEqual(['lock', 'unlock', 'door lock', 'deadbolt', 'smart lock']);
   });

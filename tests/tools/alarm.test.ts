@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import { registerAlarmTools, classifyStateChange } from '../../src/tools/alarm.js';
 import { client } from '../../src/client.js';
-import { createTestHarness, subscriptionFixture, confirmTokenOf } from '../helpers.js';
-import { parseToolResult } from '@chrischall/mcp-utils/test';
+import { createTestHarness, subscriptionFixture } from '../helpers.js';
+import { parseToolResult, confirmPreview } from '@chrischall/mcp-utils/test';
 
 const resolveSpy = vi.spyOn(client, 'resolveSystem');
 const writeSpy = vi.spyOn(client, 'write');
@@ -36,9 +36,9 @@ async function callWithTimers(args: Record<string, unknown>) {
  * verification re-read.
  */
 async function confirmedCall(args: Record<string, unknown>) {
-  const phase1 = await harness.callTool('simplisafe_set_alarm_state', args);
+  const { confirmToken } = await confirmPreview(harness, 'simplisafe_set_alarm_state', args);
   expect(writeSpy).not.toHaveBeenCalled();
-  return callWithTimers({ ...args, confirmToken: confirmTokenOf(phase1) });
+  return callWithTimers({ ...args, confirmToken });
 }
 
 describe('classifyStateChange', () => {

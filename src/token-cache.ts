@@ -1,5 +1,6 @@
 import {
   createFileStatePersistence,
+  reportCacheWriteFailure as fleetReportCacheWriteFailure,
   resolveStateFile,
   type BearerTokens,
   type SyncStatePersistence,
@@ -121,14 +122,12 @@ export function createTokenCache(
  * process exits. Worth saying either way: a broken store otherwise looks
  * exactly like a server that never caches.
  *
- * stderr only; stdout is the JSON-RPC channel.
+ * The line itself is mcp-utils' reporter (one stderr line, cause redacted;
+ * stdout is the JSON-RPC channel), naming this server's knobs.
  */
-export function reportCacheWriteFailure(err: unknown): void {
-  const detail = err instanceof Error ? err.message : String(err);
-  console.error(
-    `[simplisafe-mcp] could not cache the SimpliSafe access token (${detail}); continuing ` +
-      'without the cache — every restart will exchange the refresh token again until the ' +
-      'store path/permissions (SIMPLISAFE_TOKEN_FILE) are fixed, or set ' +
-      'SIMPLISAFE_TOKEN_CACHE=false to silence this.',
-  );
-}
+export const reportCacheWriteFailure: (err: unknown) => void = fleetReportCacheWriteFailure('simplisafe-mcp', {
+  what: 'the SimpliSafe access token',
+  consequence:
+    'exchange the refresh token again (fix the store path/permissions in SIMPLISAFE_TOKEN_FILE, ' +
+    'or set SIMPLISAFE_TOKEN_CACHE=false to silence this)',
+});

@@ -1,11 +1,12 @@
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/server';
 import {
+  BRIEF_MORE,
   PositiveInt,
-  UNTRUSTED_CONTENT_RULE,
+  briefLine as fleetBriefLine,
+  briefResult,
   minifiedResult,
   toolAnnotations,
-  untrustedEnvelope,
 } from '@chrischall/mcp-utils';
 import type { SimpliSafeClient } from '../client.js';
 import { normalizeEvent, type NormalizedEvent } from '../normalize.js';
@@ -13,38 +14,27 @@ import { EVENTS_META } from './hints.js';
 
 /** The upstream page size when `num_events` is not given (and its ceiling). */
 const DEFAULT_NUM_EVENTS = 50;
-const BRIEF_MAX = 120;
 
 /** Who wrote the text a brief line carries, for the untrusted-data envelope's note. */
 const WHO_WROTE =
   'Event descriptions are written by SimpliSafe and sensor names by whoever set up the system.';
 
-/** The shortest a title is cut to before the event type gives way too. */
-const TITLE_FLOOR = 24;
-
-const cut = (s: string, n: number): string =>
-  s.length > n ? `${s.slice(0, Math.max(n - 1, 0))}…` : s;
-
 /**
  * One `view: "brief"` line: `title — <ISO time | no date> — <event type>`, cut
- * to at most 120 characters as a WHOLE, title first: the title shortens until
- * the line fits, and if the event type alone would still overflow once the
- * title is at its floor, the event type is cut as well. The title is the
+ * to at most 120 characters as a WHOLE by the fleet's `briefLine` (title
+ * first, down to its 24-char floor, then the event type). The title is the
  * sensor name and the event text (`Front Door: Doorlock Unlocked`), whichever
- * exist. A title starting with `-- ` or `\` is escaped with one leading `\`,
- * so a sensor name can never read as a note (the gateway strips one).
+ * exist; a title starting with `-- ` or `\` is escaped with one leading `\`,
+ * so a sensor name can never read as a note. The date slot carries the full
+ * ISO instant, as this tool always has, not just the calendar date.
  */
 export function briefLine(e: NormalizedEvent): string {
   const text = e.info ?? e.messageSubject ?? e.sensorTypeName ?? '(event)';
-  const raw = e.sensorName ? `${e.sensorName}: ${text}` : text;
-  const title = raw.startsWith('-- ') || raw.startsWith('\\') ? `\\${raw}` : raw;
-  const status = e.eventType || 'event';
-  const sep = ` — ${e.isoTime || 'no date'} — `;
-  const room = BRIEF_MAX - sep.length;
-  if (title.length + status.length <= room) return `${title}${sep}${status}`;
-  const titleRoom = Math.max(room - status.length, Math.min(title.length, TITLE_FLOOR));
-  const shown = cut(title, titleRoom);
-  return `${shown}${sep}${cut(status, room - shown.length)}`;
+  return fleetBriefLine({
+    title: e.sensorName ? `${e.sensorName}: ${text}` : text,
+    date: e.isoTime || undefined,
+    status: e.eventType || 'event',
+  });
 }
 
 export function registerEventTools(server: McpServer, client: SimpliSafeClient): void {
@@ -114,12 +104,11 @@ export function registerEventTools(server: McpServer, client: SimpliSafeClient):
         const lines = events.map(briefLine);
         // A full page means older events may exist past it; SimpliSafe reports
         // no total, so the note says "more" rather than "N of M". "-- none" is
-        // said only when nothing lies past the page either.
-        const more = raw.length >= (num_events ?? DEFAULT_NUM_EVENTS);
-        if (more) lines.push('-- more');
-        else if (lines.length === 0) lines.push('-- none');
-        const payload = untrustedEnvelope(lines, { note: `${WHO_WROTE} ${UNTRUSTED_CONTENT_RULE}` });
-        return { content: [{ type: 'text' as const, text: JSON.stringify(payload) }] };
+        // said only when nothing lies past the page either, so the "more" note
+        // goes in with the lines rather than through briefResult's `more`
+        // (which would emit "-- none" before it when a filter empties a full page).
+        if (raw.length >= (num_events ?? DEFAULT_NUM_EVENTS)) lines.push(BRIEF_MORE);
+        return briefResult(lines, { whoWrote: WHO_WROTE });
       }
 
       return minifiedResult({ sid: system.sid, count: events.length, events });

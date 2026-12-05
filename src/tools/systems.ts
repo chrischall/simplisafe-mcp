@@ -1,9 +1,8 @@
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/server';
-import { PositiveInt, confirmTokenParam, minifiedResult, toolAnnotations } from '@chrischall/mcp-utils';
+import { PositiveInt, confirmTokenParam, confirmWrite, minifiedResult, toolAnnotations } from '@chrischall/mcp-utils';
 import type { SimpliSafeClient } from '../client.js';
 import { normalizeSystem } from '../normalize.js';
-import { confirmGate } from './_confirm.js';
 import { LOOKUP_META } from './hints.js';
 
 const sidArg = {
@@ -115,21 +114,24 @@ export function registerSystemTools(server: McpServer, client: SimpliSafeClient)
       client.assertV3(system, 'Reading PINs');
 
       const path = `/ss3/subscriptions/${system.sid}/settings/normal`;
-      const gate = await confirmGate(ctx, {
+      const gate = await confirmWrite(ctx, {
         tool: 'simplisafe_get_pins',
         action: 'pins.read',
         message: 'Review and confirm revealing your alarm PINs:',
         summary: 'read alarm PINs',
-        method: 'GET',
-        path,
-        target: String(system.sid),
-        context: { sid: system.sid },
+        // Single-account server: one set of SimpliSafe credentials per process.
+        account: undefined,
+        target: system.sid,
+        request: { method: 'GET', path },
+        preview: {
+          sid: system.sid,
+          warning:
+            'This returns your SimpliSafe alarm PINs IN CLEARTEXT — the master PIN, the duress ' +
+            'PIN and every named user PIN. They will appear in this conversation and in any ' +
+            'transcript or log that retains it. Only confirm if you want the codes themselves.',
+        },
         args: { sid },
         confirmToken,
-        warning:
-          'This returns your SimpliSafe alarm PINs IN CLEARTEXT — the master PIN, the duress ' +
-          'PIN and every named user PIN. They will appear in this conversation and in any ' +
-          'transcript or log that retains it. Only confirm if you want the codes themselves.',
       });
       if (gate) return gate;
 
