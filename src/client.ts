@@ -260,14 +260,8 @@ export class SimpliSafeClient {
     return res.subscriptions ?? [];
   }
 
-  /**
-   * Resolve which system to act on.
-   *
-   * With one system (the common case) `sid` is optional. With several, an
-   * ambiguous call is an ERROR rather than a guess — picking the wrong one would
-   * arm or disarm the wrong building.
-   */
-  async resolveSystem(sid?: number): Promise<SimpliSafeSystemSummary> {
+  /** Every active system, as the route helpers take it. None is an error, never an empty list. */
+  async listSystems(): Promise<SimpliSafeSystemSummary[]> {
     const subs = await this.listSubscriptions();
 
     if (subs.length === 0) {
@@ -276,7 +270,7 @@ export class SimpliSafeClient {
       });
     }
 
-    const summarize = (sub: Record<string, unknown>): SimpliSafeSystemSummary => {
+    return subs.map((sub) => {
       const location = (sub.location ?? {}) as Record<string, unknown>;
       const system = (location.system ?? {}) as Record<string, unknown>;
       return {
@@ -284,27 +278,37 @@ export class SimpliSafeClient {
         systemVersion: Number(system.version ?? 0),
         raw: sub,
       };
-    };
+    });
+  }
+
+  /**
+   * Resolve which system to act on.
+   *
+   * With one system (the common case) `sid` is optional. With several, an
+   * ambiguous call is an ERROR rather than a guess — picking the wrong one would
+   * arm or disarm the wrong building.
+   */
+  async resolveSystem(sid?: number): Promise<SimpliSafeSystemSummary> {
+    const systems = await this.listSystems();
+    const ids = systems.map((s) => s.sid).join(', ');
 
     if (sid === undefined) {
-      if (subs.length > 1) {
-        const ids = subs.map((s) => Number(s.sid)).join(', ');
+      if (systems.length > 1) {
         throw new McpToolError(
-          `This account has ${subs.length} systems (${ids}); \`sid\` is required to disambiguate.`,
+          `This account has ${systems.length} systems (${ids}); \`sid\` is required to disambiguate.`,
           { hint: 'Call simplisafe_list_systems and pass the sid you mean.' },
         );
       }
-      return summarize(subs[0]!);
+      return systems[0]!;
     }
 
-    const match = subs.find((s) => Number(s.sid) === sid);
+    const match = systems.find((s) => s.sid === sid);
     if (!match) {
-      const ids = subs.map((s) => Number(s.sid)).join(', ');
       throw new McpToolError(`No active system with sid ${sid} (have: ${ids}).`, {
         hint: 'Call simplisafe_list_systems for the current list.',
       });
     }
-    return summarize(match);
+    return match;
   }
 
   /**

@@ -37,12 +37,12 @@ const EXPECTED_BY_INTENT: Record<string, string[]> = {
   lookup: [
     'simplisafe_get_pins',
     'simplisafe_get_settings',
-    'simplisafe_get_system',
     'simplisafe_list_locks',
     'simplisafe_list_sensors',
     'simplisafe_list_systems',
   ],
   'whats-new': ['simplisafe_get_events'],
+  'whats-status': ['simplisafe_get_system'],
   'turn-on-off': ['simplisafe_set_alarm_state', 'simplisafe_set_lock_state'],
 };
 
@@ -60,8 +60,25 @@ describe('_meta.mint on tools/list', () => {
     );
   });
 
-  it('marks at most one canonical read per intent: the event log answers whats-new', async () => {
-    expect(mintHintReport(await served(), { prefix: 'simplisafe' }).canonical).toEqual(['simplisafe_get_events']);
+  it('marks one canonical read per intent: the event log answers whats-new, the system whats-status', async () => {
+    expect([...mintHintReport(await served(), { prefix: 'simplisafe' }).canonical].sort()).toEqual([
+      'simplisafe_get_events',
+      'simplisafe_get_system',
+    ]);
+  });
+
+  it('the status read offers view: brief, needs no argument, and names no subject or range', async () => {
+    const system = (await served()).find((t) => t.name === 'simplisafe_get_system')!;
+    const schema = system.inputSchema as { properties: Record<string, { enum?: string[] }>; required?: string[] };
+    expect(schema.properties.view?.enum).toEqual(['full', 'brief']);
+    expect(schema.required ?? []).toEqual([]);
+    expect(system.annotations?.readOnlyHint).toBe(true);
+    expect(system._meta?.mint).toEqual({
+      domain: 'home',
+      intent: 'whats-status',
+      canonical: true,
+      aliases: ['alarm', 'security system', 'armed', 'locks', 'door locks', 'doors', 'locked', 'simplisafe'],
+    });
   });
 
   it('the canonical read offers view: brief and names no subject or range it cannot honour', async () => {

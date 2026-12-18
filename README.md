@@ -17,7 +17,7 @@ Developed and maintained by AI (Claude Code).
 | Tool | |
 | --- | --- |
 | `simplisafe_list_systems` | Systems on the account with current alarm state |
-| `simplisafe_get_system` | One system's state, connectivity, base-station messages |
+| `simplisafe_get_system` | One system's state, connectivity, base-station messages; `view: "brief"` gives the alarm state and each door lock, one line each, for every system |
 | `simplisafe_list_sensors` | Sensors with battery / offline / triggered status, filterable |
 | `simplisafe_list_locks` | Smart locks with locked / unlocked / jammed state |
 | `simplisafe_get_events` | Recent base-station events (arm, disarm, opens, alarms); `view: "brief"` gives one line per event |

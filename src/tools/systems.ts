@@ -1,9 +1,18 @@
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/server';
-import { PositiveInt, confirmTokenParam, confirmWrite, minifiedResult, toolAnnotations } from '@chrischall/mcp-utils';
+import {
+  PositiveInt,
+  briefViewParam,
+  confirmTokenParam,
+  confirmWrite,
+  isBriefView,
+  minifiedResult,
+  toolAnnotations,
+} from '@chrischall/mcp-utils';
 import type { SimpliSafeClient } from '../client.js';
 import { normalizeSystem } from '../normalize.js';
-import { LOOKUP_META } from './hints.js';
+import { briefSystems } from './brief.js';
+import { LOOKUP_META, STATUS_META } from './hints.js';
 
 const sidArg = {
   sid: PositiveInt.optional().describe(
@@ -34,12 +43,26 @@ export function registerSystemTools(server: McpServer, client: SimpliSafeClient)
     {
       description:
         'Get the current state of one SimpliSafe system: alarm state, whether it is alarming, ' +
-        'base-station connectivity, power/battery status and any pending base-station messages.',
-      _meta: LOOKUP_META,
+        'base-station connectivity, power/battery status and any pending base-station messages. ' +
+        'Use view "brief" for whether the alarm is armed and which doors are locked right now, ' +
+        'one line each.',
+      _meta: STATUS_META,
       annotations: toolAnnotations({ readOnly: true, openWorld: true }),
-      inputSchema: z.object({ ...sidArg }),
+      inputSchema: z.object({
+        sid: PositiveInt.optional().describe(
+          'System id. Optional when the account has exactly one system; required when it has several, ' +
+            'except with view "brief", which then answers for every system.',
+        ),
+        view: briefViewParam(
+          ['full'],
+          'full = the system record; brief = the alarm (disarmed, armed home, armed away, arming, entry ' +
+            'delay or triggered) and each door lock (locked, unlocked or jammed), read fresh.',
+        ),
+      }),
     },
-    async ({ sid }) => {
+    async ({ sid, view }) => {
+      if (isBriefView(view)) return briefSystems(client, sid);
+
       const system = await client.resolveSystem(sid);
       const location = (system.raw.location ?? {}) as Record<string, unknown>;
       const raw = (location.system ?? {}) as Record<string, unknown>;

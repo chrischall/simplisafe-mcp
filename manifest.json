@@ -68,7 +68,7 @@
     },
     {
       "name": "simplisafe_get_system",
-      "description": "Get one system's state, connectivity and base-station messages"
+      "description": "Get one system's state, connectivity and base-station messages, or a brief view of the alarm and every door lock"
     },
     {
       "name": "simplisafe_get_settings",
