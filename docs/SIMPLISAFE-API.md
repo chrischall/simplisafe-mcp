@@ -110,7 +110,9 @@ System state is **nested three deep** at `location.system`:
 `status{}`, `rssi`, `firmwareVersion`.
 
 `forceUpdate=true` makes the base station re-poll its devices — slower and
-heavier on the hardware, so it stays opt-in.
+heavier on the hardware, so the full device list keeps it opt-in. The lock reads
+(`simplisafe_list_locks` and the brief system view) poll fresh by default, because
+a cached lock state can be wrong (below).
 
 Device type ids observed live: `1, 2, 5, 6, 13, 16, 20, 21, 23, 24, 253`.
 **21, 23 and 24 are not in the reference client's enum**, so any consumer must
@@ -229,6 +231,9 @@ sits at `AWAY_COUNT` for the 60 s exit delay first.
 Every tool result goes through `minifiedResult` (`@chrischall/mcp-utils`): one
 line of JSON, no indentation. Indentation is tokens the caller pays for and
 never reads. Whitespace *inside* a value is untouched.
+
+(`view: "brief"` on `simplisafe_get_events` and `simplisafe_get_system` is a
+separate thing: a one-line-per-item summary, not a projection of the payload.)
 
 There is **no `view: compact | full` parameter, and that is a decision.** The
 fleet's `view` rung strips image/avatar URLs out of an upstream payload a server
