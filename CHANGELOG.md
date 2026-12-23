@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.5.1](https://github.com/chrischall/simplisafe-mcp/compare/v1.5.0...v1.5.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **deps:** bump @chrischall/mcp-utils to 3.17.1 ([#146](https://github.com/chrischall/simplisafe-mcp/issues/146)) ([4eb50f3](https://github.com/chrischall/simplisafe-mcp/commit/4eb50f3d8bf4879a156431d2c37ed9ea4e0369f1))
+* **deps:** bump @modelcontextprotocol/server from 2.5.0 to 2.6.0 in the production-dependencies group ([#143](https://github.com/chrischall/simplisafe-mcp/issues/143)) ([ee85985](https://github.com/chrischall/simplisafe-mcp/commit/ee85985632df0aa65e601962e62baeed6d345a75))
+
 ## [1.5.0](https://github.com/chrischall/simplisafe-mcp/compare/v1.4.0...v1.5.0) (2026-12-18)
 
 
